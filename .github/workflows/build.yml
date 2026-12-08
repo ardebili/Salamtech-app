@@ -1,0 +1,472 @@
+name: Build APK
+
+on:
+  push:
+    branches: [main, master]
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Generate project files
+        run: |
+          mkdir -p proj && cd proj
+          mkdir -p app app/src/main app/src/main/java/ir/salamtech/app app/src/main/res/drawable app/src/main/res/values
+          cat > settings.gradle.kts <<'EOF'
+          pluginManagement {
+              repositories { google(); mavenCentral(); gradlePluginPortal() }
+          }
+          dependencyResolutionManagement {
+              repositoriesMode.set(RepositoriesMode.FAIL_ON_PROJECT_REPOS)
+              repositories { google(); mavenCentral() }
+          }
+          rootProject.name = "SalamTech"
+          include(":app")
+          EOF
+          cat > build.gradle.kts <<'EOF'
+          plugins {
+              id("com.android.application") version "8.5.2" apply false
+              id("org.jetbrains.kotlin.android") version "1.9.24" apply false
+          }
+          EOF
+          cat > gradle.properties <<'EOF'
+          org.gradle.jvmargs=-Xmx2g
+          android.useAndroidX=true
+          EOF
+          cat > app/build.gradle.kts <<'EOF'
+          plugins {
+              id("com.android.application")
+              id("org.jetbrains.kotlin.android")
+          }
+
+          android {
+              namespace = "ir.salamtech.app"
+              compileSdk = 34
+
+              defaultConfig {
+                  applicationId = "ir.salamtech.app"
+                  minSdk = 24
+                  targetSdk = 34
+                  versionCode = 1
+                  versionName = "1.0"
+              }
+
+              buildFeatures { compose = true }
+              composeOptions { kotlinCompilerExtensionVersion = "1.5.14" }
+
+              compileOptions {
+                  sourceCompatibility = JavaVersion.VERSION_17
+                  targetCompatibility = JavaVersion.VERSION_17
+              }
+              kotlinOptions { jvmTarget = "17" }
+          }
+
+          dependencies {
+              implementation(platform("androidx.compose:compose-bom:2024.06.00"))
+              implementation("androidx.compose.ui:ui")
+              implementation("androidx.compose.material3:material3")
+              implementation("androidx.compose.material:material-icons-core")
+              implementation("androidx.activity:activity-compose:1.9.0")
+          }
+          EOF
+          cat > app/src/main/AndroidManifest.xml <<'EOF'
+          <?xml version="1.0" encoding="utf-8"?>
+          <manifest xmlns:android="http://schemas.android.com/apk/res/android">
+
+              <uses-permission android:name="android.permission.INTERNET" />
+
+              <application
+                  android:allowBackup="true"
+                  android:icon="@drawable/ic_launcher"
+                  android:label="@string/app_name"
+                  android:supportsRtl="true"
+                  android:theme="@style/AppTheme">
+
+                  <activity
+                      android:name=".MainActivity"
+                      android:exported="true">
+                      <intent-filter>
+                          <action android:name="android.intent.action.MAIN" />
+                          <category android:name="android.intent.category.LAUNCHER" />
+                      </intent-filter>
+                  </activity>
+              </application>
+          </manifest>
+          EOF
+          cat > app/src/main/java/ir/salamtech/app/MainActivity.kt <<'EOF'
+          package ir.salamtech.app
+
+          import android.os.Bundle
+          import androidx.activity.ComponentActivity
+          import androidx.activity.compose.BackHandler
+          import androidx.activity.compose.setContent
+          import androidx.compose.foundation.background
+          import androidx.compose.foundation.clickable
+          import androidx.compose.foundation.layout.*
+          import androidx.compose.foundation.lazy.LazyColumn
+          import androidx.compose.foundation.lazy.items
+          import androidx.compose.foundation.rememberScrollState
+          import androidx.compose.foundation.shape.RoundedCornerShape
+          import androidx.compose.foundation.text.KeyboardOptions
+          import androidx.compose.foundation.verticalScroll
+          import androidx.compose.material.icons.Icons
+          import androidx.compose.material.icons.automirrored.filled.ArrowBack
+          import androidx.compose.material.icons.automirrored.filled.List
+          import androidx.compose.material.icons.filled.Add
+          import androidx.compose.material.icons.filled.Home
+          import androidx.compose.material.icons.filled.Search
+          import androidx.compose.material3.*
+          import androidx.compose.runtime.*
+          import androidx.compose.runtime.saveable.rememberSaveable
+          import androidx.compose.ui.Alignment
+          import androidx.compose.ui.Modifier
+          import androidx.compose.ui.draw.clip
+          import androidx.compose.ui.graphics.Color
+          import androidx.compose.ui.platform.LocalLayoutDirection
+          import androidx.compose.ui.text.font.FontWeight
+          import androidx.compose.ui.text.input.KeyboardType
+          import androidx.compose.ui.unit.LayoutDirection
+          import androidx.compose.ui.unit.dp
+          import androidx.compose.ui.unit.sp
+          import kotlinx.coroutines.launch
+
+          class MainActivity : ComponentActivity() {
+              override fun onCreate(savedInstanceState: Bundle?) {
+                  super.onCreate(savedInstanceState)
+                  setContent {
+                      MaterialTheme(
+                          colorScheme = lightColorScheme(
+                              primary = Color(0xFF1565C0),
+                              secondary = Color(0xFF00897B)
+                          )
+                      ) {
+                          CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Rtl) {
+                              AppRoot()
+                          }
+                      }
+                  }
+              }
+          }
+
+          @OptIn(ExperimentalMaterial3Api::class)
+          @Composable
+          fun AppRoot() {
+              var tab by rememberSaveable { mutableIntStateOf(0) }
+              var selected by remember { mutableStateOf<Product?>(null) }
+              var prefill by remember { mutableStateOf("") }
+              val snackbar = remember { SnackbarHostState() }
+              val scope = rememberCoroutineScope()
+
+              BackHandler(enabled = selected != null) { selected = null }
+
+              Scaffold(
+                  snackbarHost = { SnackbarHost(snackbar) },
+                  topBar = {
+                      TopAppBar(
+                          title = { Text(selected?.title ?: "سلام تک", fontWeight = FontWeight.Bold) },
+                          navigationIcon = {
+                              if (selected != null) {
+                                  IconButton(onClick = { selected = null }) {
+                                      Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "بازگشت")
+                                  }
+                              }
+                          },
+                          colors = TopAppBarDefaults.topAppBarColors(
+                              containerColor = MaterialTheme.colorScheme.primary,
+                              titleContentColor = Color.White,
+                              navigationIconContentColor = Color.White
+                          )
+                      )
+                  },
+                  bottomBar = {
+                      if (selected == null) {
+                          NavigationBar {
+                              NavigationBarItem(
+                                  selected = tab == 0, onClick = { tab = 0 },
+                                  icon = { Icon(Icons.Default.Home, null) }, label = { Text("محصولات") })
+                              NavigationBarItem(
+                                  selected = tab == 1, onClick = { tab = 1 },
+                                  icon = { Icon(Icons.Default.Add, null) }, label = { Text("درخواست کار") })
+                              NavigationBarItem(
+                                  selected = tab == 2, onClick = { tab = 2 },
+                                  icon = { Icon(Icons.AutoMirrored.Filled.List, null) }, label = { Text("درخواست‌های من") })
+                          }
+                      }
+                  }
+              ) { pad ->
+                  Box(Modifier.padding(pad).fillMaxSize()) {
+                      val product = selected
+                      if (product != null) {
+                          ProductDetail(product) {
+                              prefill = product.title
+                              selected = null
+                              tab = 1
+                          }
+                      } else when (tab) {
+                          0 -> ProductsScreen { selected = it }
+                          1 -> RequestScreen(prefill) {
+                              prefill = ""
+                              tab = 2
+                              scope.launch { snackbar.showSnackbar("درخواست شما ثبت شد ✅") }
+                          }
+                          else -> MyRequestsScreen()
+                      }
+                  }
+              }
+          }
+
+          @Composable
+          fun ProductsScreen(onClick: (Product) -> Unit) {
+              var query by remember { mutableStateOf("") }
+              val list = Repository.products.filter {
+                  it.title.contains(query.trim()) || it.category.contains(query.trim())
+              }
+
+              Column(Modifier.fillMaxSize().padding(horizontal = 16.dp)) {
+                  OutlinedTextField(
+                      value = query, onValueChange = { query = it },
+                      modifier = Modifier.fillMaxWidth().padding(top = 12.dp),
+                      placeholder = { Text("جستجوی محصول یا خدمت…") },
+                      leadingIcon = { Icon(Icons.Default.Search, null) },
+                      singleLine = true
+                  )
+                  LazyColumn(
+                      contentPadding = PaddingValues(vertical = 12.dp),
+                      verticalArrangement = Arrangement.spacedBy(12.dp)
+                  ) {
+                      items(list) { p ->
+                          Card(
+                              modifier = Modifier.fillMaxWidth().clickable { onClick(p) },
+                              shape = RoundedCornerShape(16.dp),
+                              elevation = CardDefaults.cardElevation(2.dp)
+                          ) {
+                              Row(Modifier.padding(14.dp), verticalAlignment = Alignment.CenterVertically) {
+                                  EmojiBox(p.emoji, 56)
+                                  Spacer(Modifier.width(14.dp))
+                                  Column(Modifier.weight(1f)) {
+                                      Text(p.title, fontWeight = FontWeight.Bold, fontSize = 16.sp)
+                                      Text(p.category, color = Color.Gray, fontSize = 12.sp)
+                                      Spacer(Modifier.height(4.dp))
+                                      Text(formatPrice(p.price), color = MaterialTheme.colorScheme.primary,
+                                          fontWeight = FontWeight.SemiBold)
+                                  }
+                              }
+                          }
+                      }
+                  }
+              }
+          }
+
+          @Composable
+          fun EmojiBox(emoji: String, size: Int) {
+              Box(
+                  Modifier.size(size.dp).clip(RoundedCornerShape(14.dp))
+                      .background(MaterialTheme.colorScheme.primary.copy(alpha = 0.1f)),
+                  contentAlignment = Alignment.Center
+              ) { Text(emoji, fontSize = (size / 2).sp) }
+          }
+
+          @Composable
+          fun ProductDetail(p: Product, onRequest: () -> Unit) {
+              Column(
+                  Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(20.dp),
+                  horizontalAlignment = Alignment.CenterHorizontally
+              ) {
+                  EmojiBox(p.emoji, 120)
+                  Spacer(Modifier.height(16.dp))
+                  Text(p.title, fontSize = 22.sp, fontWeight = FontWeight.Bold)
+                  Text(p.category, color = Color.Gray)
+                  Spacer(Modifier.height(8.dp))
+                  Text(formatPrice(p.price), fontSize = 20.sp, color = MaterialTheme.colorScheme.primary,
+                      fontWeight = FontWeight.Bold)
+                  Spacer(Modifier.height(16.dp))
+                  Text(p.description, lineHeight = 26.sp)
+                  Spacer(Modifier.height(28.dp))
+                  Button(onClick = onRequest, modifier = Modifier.fillMaxWidth().height(50.dp)) {
+                      Text("ثبت درخواست برای این مورد")
+                  }
+              }
+          }
+
+          @Composable
+          fun RequestScreen(prefill: String, onDone: () -> Unit) {
+              var subject by remember(prefill) { mutableStateOf(prefill) }
+              var name by remember { mutableStateOf("") }
+              var phone by remember { mutableStateOf("") }
+              var details by remember { mutableStateOf("") }
+              var showError by remember { mutableStateOf(false) }
+
+              Column(
+                  Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(20.dp),
+                  verticalArrangement = Arrangement.spacedBy(12.dp)
+              ) {
+                  Text("ثبت درخواست کار", fontSize = 20.sp, fontWeight = FontWeight.Bold)
+                  Field("موضوع درخواست", subject, { subject = it }, showError && subject.isBlank())
+                  Field("نام و نام خانوادگی", name, { name = it }, showError && name.isBlank())
+                  Field("شماره تماس", phone, { phone = it }, showError && phone.isBlank(),
+                      KeyboardType.Phone)
+                  Field("توضیحات", details, { details = it }, false, minLines = 4)
+                  Button(
+                      onClick = {
+                          if (subject.isBlank() || name.isBlank() || phone.isBlank()) {
+                              showError = true
+                          } else {
+                              Repository.submit(subject.trim(), name.trim(), phone.trim(), details.trim())
+                              onDone()
+                          }
+                      },
+                      modifier = Modifier.fillMaxWidth().height(50.dp)
+                  ) { Text("ارسال درخواست") }
+              }
+          }
+
+          @Composable
+          fun Field(
+              label: String, value: String, onChange: (String) -> Unit, error: Boolean,
+              keyboard: KeyboardType = KeyboardType.Text, minLines: Int = 1
+          ) {
+              OutlinedTextField(
+                  value = value, onValueChange = onChange,
+                  label = { Text(label) },
+                  isError = error,
+                  supportingText = { if (error) Text("این فیلد الزامی است") },
+                  keyboardOptions = KeyboardOptions(keyboardType = keyboard),
+                  minLines = minLines,
+                  modifier = Modifier.fillMaxWidth()
+              )
+          }
+
+          @Composable
+          fun MyRequestsScreen() {
+              val list = Repository.requests
+              if (list.isEmpty()) {
+                  Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                      Text("هنوز درخواستی ثبت نکرده‌اید.", color = Color.Gray)
+                  }
+                  return
+              }
+              LazyColumn(
+                  contentPadding = PaddingValues(16.dp),
+                  verticalArrangement = Arrangement.spacedBy(12.dp)
+              ) {
+                  items(list) { r ->
+                      Card(Modifier.fillMaxWidth(), shape = RoundedCornerShape(16.dp)) {
+                          Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                              Row(verticalAlignment = Alignment.CenterVertically) {
+                                  Text(r.subject, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
+                                  AssistChip(onClick = {}, label = { Text(r.status, fontSize = 12.sp) })
+                              }
+                              Text("${r.name} • ${r.phone}", color = Color.Gray, fontSize = 13.sp)
+                              if (r.details.isNotBlank()) Text(r.details)
+                          }
+                      }
+                  }
+              }
+          }
+          EOF
+          cat > app/src/main/java/ir/salamtech/app/Data.kt <<'EOF'
+          package ir.salamtech.app
+
+          import androidx.compose.runtime.mutableStateListOf
+          import java.text.NumberFormat
+          import java.util.Locale
+
+          data class Product(
+              val id: Int,
+              val title: String,
+              val category: String,
+              val price: Long,
+              val description: String,
+              val emoji: String
+          )
+
+          data class WorkRequest(
+              val id: Int,
+              val subject: String,
+              val name: String,
+              val phone: String,
+              val details: String,
+              val status: String = "در انتظار بررسی"
+          )
+
+          fun formatPrice(price: Long): String =
+              NumberFormat.getInstance(Locale("fa", "IR")).format(price) + " تومان"
+
+          /**
+           * فعلاً داده‌ها نمونه (Fake) هستند.
+           * بعداً فقط همین آبجکت را به API سایت وصل می‌کنیم.
+           */
+          object Repository {
+
+              val products = listOf(
+                  Product(1, "طراحی وب‌سایت شرکتی", "خدمات", 15_000_000,
+                      "طراحی سایت اختصاصی، ریسپانسیو و سریع، همراه با پنل مدیریت و پشتیبانی سه‌ماهه.", "🌐"),
+                  Product(2, "طراحی اپلیکیشن اندروید", "خدمات", 30_000_000,
+                      "ساخت اپ اندروید نیتیو متصل به سایت یا سیستم شما، با خروجی APK و انتشار در بازارها.", "📱"),
+                  Product(3, "سئو و بهینه‌سازی سایت", "خدمات", 6_000_000,
+                      "بهینه‌سازی فنی و محتوایی برای بهتر دیده شدن در نتایج گوگل. قیمت ماهانه.", "🔍"),
+                  Product(4, "هاست و دامنه", "محصول", 2_500_000,
+                      "هاست پرسرعت با گواهی SSL رایگان و پشتیبانی ۲۴ ساعته. قیمت سالانه.", "☁️"),
+                  Product(5, "پشتیبانی و نگهداری سایت", "خدمات", 3_000_000,
+                      "به‌روزرسانی، پشتیبان‌گیری و رفع اشکال سایت شما. قیمت ماهانه.", "🛠️"),
+                  Product(6, "مشاوره فناوری", "خدمات", 1_000_000,
+                      "یک جلسه مشاوره برای انتخاب بهترین راهکار نرم‌افزاری کسب‌وکار شما.", "💡")
+              )
+
+              val requests = mutableStateListOf<WorkRequest>()
+              private var nextId = 1
+
+              fun submit(subject: String, name: String, phone: String, details: String) {
+                  requests.add(0, WorkRequest(nextId++, subject, name, phone, details))
+              }
+          }
+          EOF
+          cat > app/src/main/res/values/strings.xml <<'EOF'
+          <resources>
+              <string name="app_name">سلام تک</string>
+          </resources>
+          EOF
+          cat > app/src/main/res/values/themes.xml <<'EOF'
+          <resources>
+              <style name="AppTheme" parent="android:Theme.Material.Light.NoActionBar" />
+          </resources>
+          EOF
+          cat > app/src/main/res/drawable/ic_launcher.xml <<'EOF'
+          <vector xmlns:android="http://schemas.android.com/apk/res/android"
+              android:width="108dp" android:height="108dp"
+              android:viewportWidth="108" android:viewportHeight="108">
+              <path android:fillColor="#1565C0" android:pathData="M0,0h108v108h-108z" />
+              <path android:fillColor="#FFFFFF"
+                  android:pathData="M30,38h48v8h-20v28h-8v-28h-20z" />
+          </vector>
+          EOF
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 17
+
+      - uses: android-actions/setup-android@v3
+
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: 8.7
+          cache-disabled: true
+
+      - name: Build debug APK
+        working-directory: proj
+        run: gradle assembleDebug --no-daemon
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: SalamTech-debug-apk
+          path: proj/app/build/outputs/apk/debug/*.apk
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: SalamTech-source
+          path: |
+            proj
+            !proj/**/build
+            !proj/.gradle
